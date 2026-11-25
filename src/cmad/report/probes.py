@@ -6,7 +6,7 @@ paired on identical test images.
 
 Readouts:
 - few labelled faults per defect type (k = 1, 5, 10): image AUROC, recall and false-alarm rate at
-  the validation threshold of the three probes, beside kNN and the negative bank with mask and
+  the validation threshold of the `wce` probe, beside kNN and the negative bank with mask and
   with farthest-10 % negatives (each at its selected lambda). Mean over categories, +- the
   standard deviation over seeds of that mean. A category in which no defect type can spare k
   support images has neither a negative bank nor a trained probe at that k and is left out;
@@ -85,7 +85,8 @@ def few_methods(
 ) -> pd.DataFrame:
     """One row per backbone, k, category, seed and method, with image AUROC, recall and FPR at
     tau_val. Methods: kNN, the negative bank with mask and with farthest-10 % negatives (each
-    at its selected lambda, raw units), and the three probes. Only the categories with a
+    at its selected lambda, raw units), and the probes in `probes` (by default the `wce`
+    probe at C = 1, the one the report shows). Only the categories with a
     negative bank at that k; the probe must share each run's split and be trained there."""
     masks = paired_runs(study)
     top = paired_runs(study, source="top_q", top_frac=0.10)
@@ -104,7 +105,8 @@ def few_methods(
     knn = study[(study["family"] == "few_abn") & (study["scorer"] == "knn")]
     knn = knn.set_index(_KEYS)["split_sha1"]
     with_bank = masks[_KEYS].drop_duplicates()
-    for loss, c, with_knn in probes or [(loss, PROBE_C, False) for loss in LOSSES]:
+    # the report shows the class-weighted probe only; the other losses go to a side file
+    for loss, c, with_knn in probes or [(HEADLINE, PROBE_C, False)]:
         name = _probe_name(loss, c, with_knn)
         runs = probe_few_runs(study, loss, c, with_knn, ks).merge(with_bank, on=_KEYS)
         if not runs["probe_active"].astype(bool).all():
@@ -393,7 +395,8 @@ def write_probes(study: pd.DataFrame, out_dir: Path) -> list[Path]:
         )
     note = (
         "Few labelled faults per defect type. The negative bank at its selected λ (raw units). "
-        "Probes: L2-regularised logistic regression (C = 1) on one global feature per image "
+        "Probe: class-weighted (faults weighted by training normals / faults) "
+        "L2-regularised logistic regression (C = 1) on one global feature per image "
         "(DINOv2: class token and mean patch token; WRN-50: mean of the bank's patch "
         "features), fitted to convergence; image score = logit. τ_val = the largest score over the "
         "validation normals for every method. Categories where no defect type can spare k "
@@ -440,7 +443,85 @@ def write_probes(study: pd.DataFrame, out_dir: Path) -> list[Path]:
         paths += write_table(
             out_dir, "probes_lodo", table, header, rows, "lllrrrr", note
         )
-    return paths + write_c_sensitivity(study, out_dir) + write_knn_side(study, out_dir)
+    return (
+        paths
+        + write_c_sensitivity(study, out_dir)
+        + write_knn_side(study, out_dir)
+        + write_losses_side(study, out_dir)
+    )
+
+
+def write_losses_side(study: pd.DataFrame, out_dir: Path) -> list[Path]:
+    """All three losses at C = 1, for the author and the critic only: the report shows the
+    class-weighted probe alone and makes no comparison between losses."""
+    few = few_table(few_methods(study, [(loss, PROBE_C, False) for loss in LOSSES]))
+    few = few[few["method"].astype(str).str.startswith("probe")]
+    header = [
+        "backbone",
+        "k",
+        "probe",
+        "image AUROC",
+        "recall at τ_val",
+        "FPR at τ_val",
+    ]
+    rows = [
+        [
+            str(r["bb"]),
+            str(r["k"]),
+            str(r["method"]),
+            _pm(r["image_auroc_mean"], r["image_auroc_std"], 2),
+            _pm(r["recall_at_tau_val_mean"], r["recall_at_tau_val_std"], 1),
+            _pm(r["fpr_at_tau_val_mean"], r["fpr_at_tau_val_std"], 1),
+        ]
+        for r in few.to_dict("records")
+    ]
+    note = (
+        "NOT FOR THE REPORT. The probe with plain (ce), class-weighted (wce, the reported "
+        "probe) and focal loss, C = 1, few labelled faults per defect type. Mean over "
+        f"categories ± {SEED_SD}."
+    )
+    paths = write_table(out_dir, "probe_losses_side", few, header, rows, "lllrrr", note)
+    lodo = study[
+        (study["family"] == "lodo")
+        & (study["scorer"] == "probe")
+        & (study["probe_c"] == PROBE_C)
+    ]
+    if set(LOSSES) <= set(lodo["loss"].dropna()):
+        frames = []
+        for loss in LOSSES:
+            scores = probe_lodo_scores(probe_lodo_runs(study, loss=loss))
+            frames.append(scores.assign(method=_probe_name(loss, PROBE_C, False)))
+        methods = pd.concat(frames, ignore_index=True)
+        table = lodo_table(order_backbones(methods[~methods["marked"]]))
+        header = [
+            "backbone",
+            "faults",
+            "probe",
+            "types",
+            "image AUROC",
+            "recall",
+            "FPR",
+        ]
+        rows = [
+            [
+                str(r["bb"]),
+                str(r["subset"]),
+                str(r["method"]),
+                str(r["n_types"]),
+                _pm(r["image_auroc"], r["image_auroc_se"], 2),
+                _pm(r["recall"], r["recall_se"], 1),
+                _pm(r["fpr"], r["fpr_se"], 1),
+            ]
+            for r in table.to_dict("records")
+        ]
+        note = (
+            "NOT FOR THE REPORT. The three losses at C = 1 with one defect type held out; "
+            "unit = held-out type, mean ± standard error over types."
+        )
+        paths += write_table(
+            out_dir, "probe_losses_side_lodo", table, header, rows, "lllrrrr", note
+        )
+    return paths
 
 
 def write_c_sensitivity(study: pd.DataFrame, out_dir: Path) -> list[Path]:
