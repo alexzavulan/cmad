@@ -35,6 +35,7 @@ SOURCES = {
 }
 NO_ROOM = 99.9  # one-class AUROC (%) at or above which a category has no room to gain
 LABEL_SPOTS = [((3, 2), "left"), ((3, -8), "left"), ((-3, 2), "right")]
+LABEL_MIN = 0.05  # points (AUROC) below which a point with room is left unlabelled
 TICKS = (0.5, 1, 2, 5, 10)
 _KEYS = ["bb", "k", "category", "seed"]
 
@@ -146,7 +147,9 @@ def size_points(runs: pd.DataFrame, sizes: pd.DataFrame, k: int = 5) -> pd.DataF
 
 
 def size_figure(points: pd.DataFrame):
-    """Shortfall against defect size, one panel per backbone, log x-axis."""
+    """Shortfall against defect size, one panel per backbone, log x-axis. Categories without
+    room are hollow and grey; the others are filled, and named when their shortfall is at least
+    0.05 points either way."""
     figure, axes = panels(len(BACKBONE_ORDER), sharey=True)
     for letter, axis, bb in zip("abc", axes, BACKBONE_ORDER, strict=True):
         here = points[points["bb"] == bb]
@@ -164,9 +167,10 @@ def size_figure(points: pd.DataFrame):
             filled["defect_size"], filled["shortfall"], s=16, color=BACKBONE_COLOR[bb]
         )
         placed: list[tuple[float, float]] = []
-        for row in filled.sort_values("defect_size").itertuples():
-            # labels of points close together (in log size and height) take turns between
-            # upper right, lower right and upper left of their point
+        labelled = filled[filled["shortfall"].abs() >= LABEL_MIN]
+        for row in labelled.sort_values("shortfall", ascending=False).itertuples():
+            # from the highest point down: the first of a close group is labelled above right,
+            # the next below right (so below the one above it), then above left
             near = sum(
                 abs(np.log10(row.defect_size / x)) < 0.15
                 and abs(row.shortfall - y) < 0.25
