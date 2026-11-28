@@ -11,7 +11,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+from matplotlib.ticker import NullFormatter
 
 from cmad.report.few_abnormal import paired_runs
 from cmad.report.figures import (
@@ -32,6 +34,8 @@ SOURCES = {
     "random": ("random", 0.10, "random 10 % of patches"),
 }
 NO_ROOM = 99.9  # one-class AUROC (%) at or above which a category has no room to gain
+LABEL_SPOTS = [((3, 2), "left"), ((3, -8), "left"), ((-3, 2), "right")]
+TICKS = (0.5, 1, 2, 5, 10)
 _KEYS = ["bb", "k", "category", "seed"]
 
 
@@ -159,15 +163,28 @@ def size_figure(points: pd.DataFrame):
         axis.scatter(
             filled["defect_size"], filled["shortfall"], s=16, color=BACKBONE_COLOR[bb]
         )
-        for row in filled.itertuples():
+        placed: list[tuple[float, float]] = []
+        for row in filled.sort_values("defect_size").itertuples():
+            # labels of points close together (in log size and height) take turns between
+            # upper right, lower right and upper left of their point
+            near = sum(
+                abs(np.log10(row.defect_size / x)) < 0.15
+                and abs(row.shortfall - y) < 0.25
+                for x, y in placed
+            )
+            placed.append((row.defect_size, row.shortfall))
+            offset, align = LABEL_SPOTS[near % len(LABEL_SPOTS)]
             axis.annotate(
                 row.category.replace("_", " "),
                 (row.defect_size, row.shortfall),
-                xytext=(3, 2),
+                xytext=offset,
                 textcoords="offset points",
+                ha=align,
                 fontsize=6.5,
             )
         axis.set_xscale("log")
+        axis.set_xticks(TICKS, [f"{x:g}" for x in TICKS])
+        axis.xaxis.set_minor_formatter(NullFormatter())
         axis.set_xlabel("defect size (% of patches)")
         panel_title(axis, letter, NAMES[bb])
     axes[0].set_ylabel("pixel masks minus top 10 % (points)")
