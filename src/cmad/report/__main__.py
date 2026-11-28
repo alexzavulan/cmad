@@ -13,6 +13,7 @@ from cmad.report.claims import write_claims
 from cmad.report.few_abnormal import write_few_abnormal
 from cmad.report.gate import REFERENCE_DIR, build_report
 from cmad.report.h1_gain import write_h1_gain
+from cmad.report.h2 import write_h2
 from cmad.report.lambda_curves import write_lambda
 from cmad.report.lodo import write_lodo
 from cmad.report.longtail import write_longtail
@@ -54,6 +55,7 @@ def main(argv: list[str] | None = None) -> None:
     written += write_few_abnormal(study, args.out)
     written += write_h1_gain(study, args.out)
     written += write_neg_source(study, args.out)
+    written += write_h2(study, args.out)
     written += write_shots(study, args.out)
     written += write_lambda(study, args.out)
     if (study["family"] == "lodo").any():
