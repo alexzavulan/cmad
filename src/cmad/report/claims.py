@@ -36,7 +36,6 @@ from cmad.report.probes import claim_5_units, claim_6_units, has_probes
 from cmad.report.runs import BACKBONE_ORDER
 from cmad.report.tables import write_table
 
-MIN_UNITS = 6  # with 5 or fewer non-zero units the smallest two-sided p is 0.0625
 CLAIMS = {
     "1": "negative bank minus kNN, k = 5",
     "2": "unseen types: λ = 1 minus λ = 0",
@@ -59,7 +58,7 @@ def signed_rank(differences: pd.Series) -> dict:
         "mean": float(differences.mean()),
         "p": None,
     }
-    if len(nonzero) >= MIN_UNITS:
+    if len(nonzero) >= 1:
         out["p"] = float(
             wilcoxon(nonzero, zero_method="wilcox", alternative="two-sided").pvalue
         )
@@ -166,8 +165,8 @@ def write_claims(study: pd.DataFrame, out_dir: Path) -> list[Path]:
         "signed-rank, two-sided, categories with a difference of exactly zero dropped; exact null "
         "distribution (approximate where non-zero differences tie). Claims 1–4 were declared "
         "before testing, and claims 5–6 before any linear-probe result existed; no correction "
-        "for multiple tests. With five or fewer categories left a two-sided p-value cannot fall "
-        "below 0.05, so none is given. A large p-value means no consistent difference, never "
+        "for multiple tests. With five or fewer categories left, the p-value cannot fall below "
+        "0.05 even when all of them agree. A large p-value means no consistent difference, never "
         "that the two are equally good."
     )
     return write_table(out_dir, "claims", table, header, rows, "llrrrr", note)

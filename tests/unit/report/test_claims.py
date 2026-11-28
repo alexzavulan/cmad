@@ -20,12 +20,16 @@ def test_zeros_are_dropped_and_the_signs_counted() -> None:
     assert out["p"] == pytest.approx(wilcoxon([0.5, 1.0, -0.2, 0.3, 0.8, 0.4]).pvalue)
 
 
-def test_no_p_value_with_five_or_fewer_categories_left() -> None:
+def test_exact_p_value_with_five_categories_left() -> None:
     out = signed_rank(pd.Series([0.0] * 10 + [1.0, 2.0, 3.0, 4.0, 5.0]))
 
-    assert out["n_left"] == 5 and out["p"] is None
-    # the reason: even five positive differences give no two-sided p below 0.05
-    assert wilcoxon([1.0, 2.0, 3.0, 4.0, 5.0]).pvalue > 0.05
+    # zeros are dropped; five positive differences give the smallest two-sided p, 2 / 2**5
+    assert out["n_left"] == 5
+    assert out["p"] == pytest.approx(0.0625)
+
+
+def test_no_p_value_when_every_difference_is_zero() -> None:
+    assert signed_rank(pd.Series([0.0] * 4))["p"] is None
 
 
 def test_held_out_types_are_averaged_within_a_category_before_categories() -> None:

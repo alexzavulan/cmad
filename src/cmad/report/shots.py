@@ -20,7 +20,6 @@ from sklearn.metrics import roc_auc_score
 from cmad.report.few_abnormal import negbank_runs
 from cmad.report.figures import (
     BACKBONE_COLOR,
-    BACKBONE_TITLE,
     panel_title,
     panels,
     reference_line,
@@ -28,6 +27,8 @@ from cmad.report.figures import (
 )
 from cmad.report.runs import order_backbones, seed_summary
 from cmad.report.tables import mean_std, write_table
+
+PANEL_NAME = {"S": "ViT-S/14", "B": "ViT-B/14", "WRN": "WRN-50-2"}
 
 _VALUES = [
     "knn_auroc",
@@ -126,15 +127,16 @@ def shots_table(runs: pd.DataFrame) -> pd.DataFrame:
 
 
 def shots_figure(table: pd.DataFrame):
-    """The paired gain over kNN against k, one panel per backbone, with a band of one standard
-    deviation over seeds. kNN itself does not depend on k here (same bank, same images), so its
-    level is given in the panel title."""
+    """The paired gain over one-class scoring against k, one panel per backbone, with a band of
+    one standard deviation over seeds. The x-axis is linear in k, so equal steps in the number of
+    faults are equal distances. One-class scoring does not depend on k here (same bank, same
+    images), so its level is given in the panel title."""
     table = table[table["population"] == "all"]
     backbones = [str(b) for b in table["bb"].unique()]
     figure, axes = panels(len(backbones), sharey=True)
     for axis, bb in zip(axes, backbones, strict=True):
         rows = table[table["bb"] == bb].sort_values("k")
-        x = np.arange(len(rows))
+        x = rows["k"].to_numpy()
         mean, std = (
             rows["gain_auroc_mean"].to_numpy(),
             rows["gain_auroc_std"].to_numpy(),
@@ -148,10 +150,10 @@ def shots_figure(table: pd.DataFrame):
         panel_title(
             axis,
             "abc"[backbones.index(bb)],
-            f"{BACKBONE_TITLE[bb]} (kNN {rows['knn_auroc_mean'].iloc[0]:.2f} %)",
+            f"{PANEL_NAME[bb]} (one-class {rows['knn_auroc_mean'].iloc[0]:.2f} %)",
         )
         axis.set_xlabel("labelled faults per defect type")
-    axes[0].set_ylabel("AUROC gain over kNN (pt)")
+    axes[0].set_ylabel("gain in image AUROC (points)")
     return figure
 
 
