@@ -27,13 +27,12 @@ from sklearn.metrics import roc_auc_score
 from cmad.data.regimes import GUARD_MARGIN, LODO_SHOTS
 from cmad.report.figures import (
     BACKBONE_COLOR,
-    BACKBONE_TITLE,
     panel_title,
     panels,
     reference_line,
     save,
 )
-from cmad.report.runs import SEEDS, order_backbones
+from cmad.report.runs import BACKBONE_ORDER, SEEDS, order_backbones
 from cmad.report.tables import write_table
 
 N_FOLDS = (
@@ -41,7 +40,9 @@ N_FOLDS = (
 )
 FIXED = 1.0
 HARM_PT = 0.1
-FLOOR_PT = -3.0  # lower end of the figure's y-axis
+FLOOR_PT = -3.0  # lowest y the figure shows (reached by WRN-50-2 only)
+LAM_MAX = 4.0  # largest lambda in the figure
+PANEL_NAME = {"S": "ViT-S/14", "B": "ViT-B/14", "WRN": "WRN-50-2"}
 RULE_SE = 2.0
 SUBSETS = ("unseen", "seen")
 
@@ -232,55 +233,66 @@ def too_small_table(curves: pd.DataFrame) -> pd.DataFrame:
     return out.reset_index()
 
 
-def lodo_figure(curves: pd.DataFrame):
-    """Mean image AUROC difference to lambda = 0 against lambda, on the unseen (dashed) and the
-    seen (solid) subset, one panel per backbone; marked folds left out. Each panel has its own
-    y-axis, cut at `FLOOR_PT`: on WRN-50 the curves fall by tens of points past lambda = 1.5,
-    which would flatten the DINOv2 panels."""
+def lambda_gains(curves: pd.DataFrame) -> pd.DataFrame:
+    """Per backbone, subset and lambda: the mean over held-out types of the paired image AUROC
+    difference to lambda = 0 (seeds averaged per type), its standard error over types and the
+    number of types. Marked folds left out."""
     curves = curves[~curves["marked"] & curves["subset"].isin(SUBSETS)]
-    base = curves[curves["lam"] == 0.0].set_index(
-        ["bb", "category", "held_out", "seed", "subset"]
-    )
-    curves = curves.join(
-        base["image_auroc"].rename("auroc_0"),
-        on=["bb", "category", "held_out", "seed", "subset"],
-    )
+    keys = ["bb", "category", "held_out", "seed", "subset"]
+    base = curves[curves["lam"] == 0.0].set_index(keys)["image_auroc"]
+    curves = curves.join(base.rename("auroc_0"), on=keys)
     curves["diff"] = curves["image_auroc"] - curves["auroc_0"]
     units = curves.groupby(
         ["bb", "subset", "lam", "category", "held_out"], observed=True
     )["diff"].mean()
-    mean = units.groupby(["bb", "subset", "lam"], observed=True).mean().reset_index()
-    backbones = [str(b) for b in mean["bb"].unique()]
-    grid = sorted(mean["lam"].unique())
-    position = {lam: i for i, lam in enumerate(grid)}
-    figure, axes = panels(len(backbones))
-    for axis, bb in zip(axes, backbones, strict=True):
+    grouped = units.groupby(["bb", "subset", "lam"], observed=True)
+    out = pd.DataFrame(
+        {"mean": grouped.mean(), "se": grouped.sem(ddof=1), "n_types": grouped.size()}
+    ).reset_index()
+    out["bb"] = out["bb"].astype(str)
+    return out
+
+
+def lodo_figure(gains: pd.DataFrame):
+    """Gain over one-class scoring against lambda (linear axis, up to `LAM_MAX`), seen types
+    solid and unseen dashed, with a band of one standard error over types; one panel per
+    backbone. The ViT panels show every point with its band; WRN-50-2 is cut at `FLOOR_PT`,
+    as its curves fall by tens of points past lambda = 1.5."""
+    gains = gains[gains["lam"] <= LAM_MAX]
+    figure, axes = panels(len(BACKBONE_ORDER))
+    for letter, axis, bb in zip("abc", axes, BACKBONE_ORDER, strict=True):
+        here = gains[gains["bb"] == bb]
         for subset, style in (("seen", "-"), ("unseen", "--")):
-            line = mean[(mean["bb"] == bb) & (mean["subset"] == subset)].sort_values(
-                "lam"
+            line = here[here["subset"] == subset].sort_values("lam")
+            x, mean, se = line["lam"], line["mean"], line["se"]
+            axis.fill_between(
+                x,
+                mean - se,
+                mean + se,
+                color=BACKBONE_COLOR[bb],
+                alpha=0.18,
+                linewidth=0,
             )
             axis.plot(
-                [position[x] for x in line["lam"]],
-                line["diff"],
+                x,
+                mean,
                 style,
                 color=BACKBONE_COLOR[bb],
                 marker="o",
                 markersize=2.5,
-                label=subset,
+                label=f"{subset} types",
             )
         reference_line(axis, 0.0)
-        reference_line(axis, position[FIXED], vertical=True)
-        last = min(position.get(4.0, len(grid) - 1), len(grid) - 1)
-        shown = mean[(mean["bb"] == bb) & (mean["lam"] <= grid[last])]["diff"]
-        axis.set_ylim(max(shown.min() - 0.2, FLOOR_PT), shown.max() + 0.2)
-        axis.set_xlim(-0.4, last + 0.2)
-        axis.set_xticks(
-            range(last + 1), [f"{x:g}" for x in grid[: last + 1]], fontsize=6.5
-        )
-        panel_title(axis, "abc"[backbones.index(bb)], BACKBONE_TITLE[bb])
-        axis.set_xlabel(r"$\lambda$ (normalised units)")
+        reference_line(axis, FIXED, vertical=True)
+        low = float((here["mean"] - here["se"]).min()) - 0.1
+        high = float((here["mean"] + here["se"]).max()) + 0.1
+        axis.set_ylim(max(low, FLOOR_PT), high)
+        axis.set_xlim(-0.15, LAM_MAX + 0.15)
+        axis.set_xticks(range(int(LAM_MAX) + 1))
+        panel_title(axis, letter, PANEL_NAME[bb])
+        axis.set_xlabel(r"$\lambda$")
         axis.legend(loc="lower left")
-    axes[0].set_ylabel(r"AUROC change from $\lambda = 0$ (pt)")
+    axes[0].set_ylabel("gain over one-class scoring (points)")
     return figure
 
 
@@ -334,9 +346,14 @@ def write_lodo(study: pd.DataFrame, out_dir: Path) -> list[Path]:
     small = too_small_table(curves)
     small.to_csv(out_dir / "lodo_too_small.csv", index=False)
     curves.to_csv(out_dir / "lodo_curves.csv", index=False)
+    gains = lambda_gains(curves)
+    gains.rename(columns={"bb": "backbone", "lam": "lambda"}).assign(
+        backbone=lambda d: d["backbone"].map(PANEL_NAME)
+    ).to_csv(out_dir / "lodo_lambda.csv", index=False)
     return [
         *paths,
         out_dir / "lodo_too_small.csv",
         out_dir / "lodo_curves.csv",
-        *save(lodo_figure(curves), out_dir, "lodo_lambda"),
+        out_dir / "lodo_lambda.csv",
+        *save(lodo_figure(gains), out_dir, "lodo_lambda"),
     ]
