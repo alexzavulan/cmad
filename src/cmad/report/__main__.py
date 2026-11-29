@@ -14,6 +14,7 @@ from cmad.report.few_abnormal import write_few_abnormal
 from cmad.report.gate import REFERENCE_DIR, build_report
 from cmad.report.h1_gain import write_h1_gain
 from cmad.report.h2 import write_h2
+from cmad.report.h3 import write_h3_probe
 from cmad.report.lambda_curves import write_lambda
 from cmad.report.lodo import write_lodo
 from cmad.report.longtail import write_longtail
@@ -69,6 +70,7 @@ def main(argv: list[str] | None = None) -> None:
         print("no long-tail runs yet: skipped")
     if has_probes(study):
         written += write_probes(study, args.out)
+        written += write_h3_probe(study, args.out)
     else:
         print("no linear-probe runs yet: skipped")
     for path in written:
