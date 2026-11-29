@@ -35,6 +35,7 @@ ROWS = {
     "probe": "Linear probe",
 }
 Z_SHIFT = 2.0
+INCONCLUSIVE = "toothbrush"  # 6 validation and 9 test normals: too few to decide
 _KEYS = ["bb", "category", "seed"]
 
 
@@ -89,8 +90,23 @@ def missed_removed(runs: pd.DataFrame) -> pd.DataFrame:
 def write_thresholds(study: pd.DataFrame, out_dir: Path) -> list[Path]:
     runs = threshold_runs(study)
     table = threshold_table(runs)
+    checked = valtest_table(valtest_runs(study))
+    kept = unshifted(checked)
+    stable = runs.merge(kept, on=["bb", "category"])
+    calm = seed_summary(stable, ["bb", "row"], ["fpr"]).rename(
+        columns={"fpr_mean": "fpr_unshifted_mean", "fpr_std": "fpr_unshifted_std"}
+    )
+    table = table.merge(
+        calm[["bb", "row", "fpr_unshifted_mean", "fpr_unshifted_std"]], on=["bb", "row"]
+    )
     at = table.set_index(["bb", "row"])
-    header = ["Backbone", "Scorer", "recall at τ_val", "false-alarm rate at τ_val"]
+    header = [
+        "Backbone",
+        "Scorer",
+        "recall at τ_val",
+        "false-alarm rate at τ_val",
+        "false-alarm rate, categories without a shift",
+    ]
     rows = []
     for bb in BACKBONE_ORDER:
         for i, (row, label) in enumerate(ROWS.items()):
@@ -101,6 +117,7 @@ def write_thresholds(study: pd.DataFrame, out_dir: Path) -> list[Path]:
                     label,
                     mean_std(r["recall_mean"], r["recall_std"], 1),
                     mean_std(r["fpr_mean"], r["fpr_std"], 1),
+                    mean_std(r["fpr_unshifted_mean"], r["fpr_unshifted_std"], 1),
                 ]
             )
     change = missed_removed(runs).set_index(["bb", "row"])["change"]
@@ -112,15 +129,37 @@ def write_thresholds(study: pd.DataFrame, out_dir: Path) -> list[Path]:
         )
         for row in ("selected", "fixed")
     )
+    with_expected = checked.merge(kept, on=["bb", "category"])
+    expected = ", ".join(
+        f"{NAMES[bb]} "
+        f"{with_expected.loc[with_expected['bb'] == bb, 'expected_fpr'].mean():.1f} %"
+        for bb in BACKBONE_ORDER
+    )
+    listed = "; ".join(
+        f"{NAMES[bb]} ({(kept['bb'] == bb).sum()}): "
+        + ", ".join(sorted(kept.loc[kept["bb"] == bb, "category"]))
+        for bb in BACKBONE_ORDER
+    )
     note = (
         "Percent. Mean ± standard deviation over 5 seeds of the mean over the 15 categories, at "
         "five labelled faults per defect type. τ_val is the largest score among the validation "
         "normals, set separately for every scorer and run. Recall is over the faulty test "
         "images, the false-alarm rate over the normal test images. Negative patches from the "
         "pixel masks; λ = 1 in normalised units. Change in missed faulty images (100 − recall) "
-        f"against one-class scoring: {removed}."
+        f"against one-class scoring: {removed}. The last column keeps only the categories "
+        "whose validation and test normals do not differ (|z| ≤ 2 in the validation/test "
+        "check; toothbrush, which that check cannot decide, left out); with no shift the "
+        f"expected false-alarm rate 1/(n_val + 1) averaged over them is {expected}. "
+        f"Categories kept: {listed}."
     )
-    return write_table(out_dir, "thresholds", table, header, rows, "llrr", note)
+    return write_table(out_dir, "thresholds", table, header, rows, "llrrr", note)
+
+
+def unshifted(checked: pd.DataFrame) -> pd.DataFrame:
+    """The (backbone, category) pairs the validation/test check does not flag: |z| at most
+    `Z_SHIFT` (no shift either way), toothbrush left out as undecidable."""
+    keep = (checked["z"].abs() <= Z_SHIFT) & (checked["category"] != INCONCLUSIVE)
+    return checked.loc[keep, ["bb", "category"]].reset_index(drop=True)
 
 
 def valtest_runs(study: pd.DataFrame) -> pd.DataFrame:
