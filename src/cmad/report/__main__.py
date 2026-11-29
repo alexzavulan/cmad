@@ -16,6 +16,7 @@ from cmad.report.h1_gain import write_h1_gain
 from cmad.report.h2 import write_h2
 from cmad.report.h3 import write_h3_probe
 from cmad.report.h4 import write_h4_unseen
+from cmad.report.h5 import write_h5_longtail
 from cmad.report.lambda_curves import write_lambda
 from cmad.report.lodo import write_lodo
 from cmad.report.longtail import write_longtail
@@ -24,6 +25,7 @@ from cmad.report.normal_only import write_normal_only
 from cmad.report.probes import has_probes, write_probes
 from cmad.report.runs import load_records, study_runs
 from cmad.report.shots import write_shots
+from cmad.report.thresholds import write_thresholds, write_valtest
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -55,6 +57,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     written += write_normal_only(study, middle[middle["layers"] == "8_raw"], args.out)
     written += write_few_abnormal(study, args.out)
+    written += write_valtest(study, args.out)
     written += write_h1_gain(study, args.out)
     written += write_neg_source(study, args.out)
     written += write_h2(study, args.out)
@@ -67,11 +70,13 @@ def main(argv: list[str] | None = None) -> None:
         print("no leave-one-defect-type-out runs yet: skipped")
     if study["regime"].astype(str).str.startswith("longtail_r").any():
         written += write_longtail(study, args.out)
+        written += write_h5_longtail(study, args.out)
     else:
         print("no long-tail runs yet: skipped")
     if has_probes(study):
         written += write_probes(study, args.out)
         written += write_h3_probe(study, args.out)
+        written += write_thresholds(study, args.out)
         if (study["family"] == "lodo").any():
             written += write_h4_unseen(study, args.out)
     else:
