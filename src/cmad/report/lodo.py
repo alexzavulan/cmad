@@ -291,7 +291,20 @@ def lodo_figure(gains: pd.DataFrame):
         axis.set_xticks(range(int(LAM_MAX) + 1))
         panel_title(axis, letter, PANEL_NAME[bb])
         axis.set_xlabel(r"$\lambda$")
-        axis.legend(loc="lower left")
+        if bb == "WRN":
+            # the curves leave this panel through the bottom by lambda = 2.6; the only space
+            # wide enough is the upper right, where the legend covers just the zero line
+            axis.legend(
+                loc="upper right",
+                handlelength=1.8,
+                fontsize=7,
+                frameon=True,
+                facecolor="white",
+                edgecolor="none",
+                framealpha=1.0,
+            )
+        else:
+            axis.legend(loc="lower left")
     axes[0].set_ylabel("gain over one-class scoring (points)")
     return figure
 
