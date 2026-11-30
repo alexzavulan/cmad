@@ -110,17 +110,17 @@ def _overrides(panel: Panel) -> list[str]:
     return list(one)
 
 
-def rebuild(panel: Panel, data_root: Path, study: pd.DataFrame) -> dict:
-    """The run behind one panel: maps at lambda = 0 and 1 for its image, its top patch, and the
-    top patch's nearest negative-bank patch."""
-    cfg = compose_run(_overrides(panel))
+def rebuild_run(overrides, category: str, seed: int, data_root: Path):
+    """Rebuild a negative-bank run from the cached features with the settings it was run
+    with, and score its test images. Returns (split, support, scorer, test, score output)."""
+    cfg = compose_run(list(overrides))
     res = int(cfg["res"] or default_resolution(BACKBONE))
     manifest = pd.read_parquet(data_root / "manifests" / f"{cfg['dataset']}.parquet")
     split = get_split(
         manifest,
-        panel.category,
+        category,
         parse_regime(cfg["regime"]["name"]),
-        panel.seed,
+        seed,
         data_root / "splits",
     )
     factors = R._factors(cfg, res, False, split)
@@ -130,7 +130,7 @@ def rebuild(panel: Panel, data_root: Path, study: pd.DataFrame) -> dict:
     support_ids = [i for ids in split.support_abnormal.values() for i in ids]
     wanted = split.train_normal + split.val_normal + support_ids + split.test
     dirs = {
-        o: R._shard_dirs(data_root, manifest, panel.category, o, BACKBONE, layers, pre)
+        o: R._shard_dirs(data_root, manifest, category, o, BACKBONE, layers, pre)
         for o in sorted(set(origin[wanted]))
     }
     gather = lambda ids: R._gather(dirs, origin, ids, layers)
@@ -138,14 +138,15 @@ def rebuild(panel: Panel, data_root: Path, study: pd.DataFrame) -> dict:
     scorer = NegBankScorer(
         lambdas=tuple(sc["lambdas"]),
         source=sc["source"],
-        scale=sc["scale"],
+        scale=sc.get("scale", "none"),
+        top_frac=sc.get("top_frac", 0.10),
         k=sc["k"],
         coreset_fraction=sc["coreset_fraction"],
         coreset_proj_dim=sc["coreset_proj_dim"],
         image_agg=sc["image_agg"],
         metric=sc["metric"],
         device="cpu",
-        seed=panel.seed,
+        seed=seed,
         normalize=sc.get("normalize", False),
     )
     support = R._support_inputs(
@@ -169,6 +170,16 @@ def rebuild(panel: Panel, data_root: Path, study: pd.DataFrame) -> dict:
     scorer.fit_scale(gather(split.val_normal))
     test = gather(split.test)
     out = scorer.score(test)
+    return split, support, scorer, test, out
+
+
+def rebuild(panel: Panel, data_root: Path, study: pd.DataFrame) -> dict:
+    """The run behind one panel: maps at lambda = 0 and 1 for its image, its top patch, and the
+    top patch's nearest negative-bank patch."""
+    split, support, scorer, test, out = rebuild_run(
+        _overrides(panel), panel.category, panel.seed, data_root
+    )
+    res = int(test.grid[0] * 14)
     i = split.test.index(panel.image_id)
     d_n, d_a = out.aux["d_normal"][i], out.aux["d_abnormal"][i]
     ratio = scorer.scale_info["raw_lambda_per_unit"]

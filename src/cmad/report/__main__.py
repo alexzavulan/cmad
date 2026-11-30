@@ -18,6 +18,7 @@ from cmad.report.h3 import write_h3_probe
 from cmad.report.h4 import write_h4_unseen
 from cmad.report.h5 import write_h5_longtail
 from cmad.report.lambda_curves import write_lambda
+from cmad.report.localisation_maps import write_localisation_maps
 from cmad.report.lodo import write_lodo
 from cmad.report.longtail import write_longtail
 from cmad.report.mechanism import write_selection_ceiling, write_unseen_mechanism
@@ -84,6 +85,7 @@ def main(argv: list[str] | None = None) -> None:
             written += write_h4_unseen(study, args.out)
             written += write_unseen_mechanism(study, args.out)
             written += write_mechanism_maps(study, args.out, runs_dir.parent.parent)
+            written += write_localisation_maps(study, args.out, runs_dir.parent.parent)
     else:
         print("no linear-probe runs yet: skipped")
     for path in written:
