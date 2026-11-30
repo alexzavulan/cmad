@@ -21,6 +21,7 @@ from cmad.report.lambda_curves import write_lambda
 from cmad.report.lodo import write_lodo
 from cmad.report.longtail import write_longtail
 from cmad.report.mechanism import write_selection_ceiling, write_unseen_mechanism
+from cmad.report.mechanism_maps import write_mechanism_maps
 from cmad.report.neg_source import write_neg_source
 from cmad.report.normal_only import write_normal_only
 from cmad.report.probes import has_probes, write_probes
@@ -82,6 +83,7 @@ def main(argv: list[str] | None = None) -> None:
         if (study["family"] == "lodo").any():
             written += write_h4_unseen(study, args.out)
             written += write_unseen_mechanism(study, args.out)
+            written += write_mechanism_maps(study, args.out, runs_dir.parent.parent)
     else:
         print("no linear-probe runs yet: skipped")
     for path in written:
