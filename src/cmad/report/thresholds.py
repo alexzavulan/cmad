@@ -24,7 +24,7 @@ from cmad.report.few_abnormal import paired_runs
 from cmad.report.lambda_curves import lambda_runs, rule_runs
 from cmad.report.probes import HEADLINE, PROBE_C, _probe_name, few_methods
 from cmad.report.runs import BACKBONE_ORDER, seed_summary
-from cmad.report.tables import markdown, mean_std, write_table
+from cmad.report.tables import _latex_cell, markdown, mean_std, write_table
 
 NAMES = {"S": "ViT-S/14", "B": "ViT-B/14", "WRN": "WRN-50-2"}
 K = 5
@@ -215,10 +215,56 @@ def _count(value: float) -> str:
     return f"{value:.0f}" if float(value).is_integer() else f"{value:.1f}"
 
 
+def valtest_latex(table: pd.DataFrame) -> str:
+    """The appendix table: one row per category, n_val and the expected false-alarm rate, then
+    per backbone the validation/test AUROC (a dagger when |z| > `Z_SHIFT`) and the realised
+    false-alarm rate of one-class scoring, in %."""
+    wide = table.set_index(["category", "bb"])
+    head = " & ".join(
+        rf"\multicolumn{{2}}{{c}}{{{NAMES[bb]}}}" for bb in BACKBONE_ORDER
+    )
+    rules = " ".join(
+        rf"\cmidrule(lr){{{4 + 2 * i}-{5 + 2 * i}}}" for i in range(len(BACKBONE_ORDER))
+    )
+    sub = " & ".join("AUROC & FAR (\\%)" for _ in BACKBONE_ORDER)
+    body = []
+    for category in sorted(table["category"].unique()):
+        here = wide.loc[category]
+        cells = [
+            _latex_cell(category),
+            _count(here["n_val"].iloc[0]),
+            f"{here['expected_fpr'].iloc[0]:.1f}",
+        ]
+        for bb in BACKBONE_ORDER:
+            r = here.loc[bb]
+            mark = r"$^\dagger$" if abs(r["z"]) > Z_SHIFT else ""
+            cells += [f"{r['auroc']:.2f}{mark}", f"{r['fpr']:.1f}"]
+        body.append(" & ".join(cells) + r" \\")
+    return (
+        "\n".join(
+            [
+                r"{\footnotesize",
+                r"\begin{tabular}{lrr" + "rr" * len(BACKBONE_ORDER) + "}",
+                r"\toprule",
+                rf"& & & {head} \\",
+                rules,
+                rf"category & $n_\mathrm{{val}}$ & expected (\%) & {sub} \\",
+                r"\midrule",
+                *body,
+                r"\bottomrule",
+                r"\end{tabular}}",
+            ]
+        )
+        + "\n"
+    )
+
+
 def write_valtest(study: pd.DataFrame, out_dir: Path) -> list[Path]:
     table = valtest_table(valtest_runs(study))
     out_dir.mkdir(parents=True, exist_ok=True)
     csv, md = out_dir / "valtest.csv", out_dir / "valtest.md"
+    tex = out_dir / "valtest.tex"
+    tex.write_text(valtest_latex(table))
     table.to_csv(csv, index=False)
     header = [
         "backbone",
@@ -281,7 +327,11 @@ def write_valtest(study: pd.DataFrame, out_dir: Path) -> list[Path]:
         "· n_test)), z = (AUROC − 0.5) / SD. The false-alarm rate is realised on the test "
         "normals at τ_val, the largest validation score; the expected rate with no shift is "
         "1/(n_val + 1), an average over validation draws, so compare means, not single "
-        "categories.\n\n" + "\n".join(lines)
+        "categories.\n\n"
+        + "\n".join(lines)
+        + "\n\nIn valtest.tex (the appendix table), FAR is "
+        f"the realised false-alarm rate and † marks an AUROC more than {Z_SHIFT:g} no-shift "
+        "standard deviations from 0.5; toothbrush is too small to tell."
     )
     md.write_text(markdown(header, rows) + f"\n{note}\n")
-    return [csv, md]
+    return [csv, md, tex]
