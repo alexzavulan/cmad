@@ -25,6 +25,7 @@ from cmad.report.mechanism import write_selection_ceiling, write_unseen_mechanis
 from cmad.report.mechanism_maps import write_mechanism_maps
 from cmad.report.neg_source import write_neg_source
 from cmad.report.normal_only import write_normal_only
+from cmad.report.percat import write_percat
 from cmad.report.probes import has_probes, write_probes
 from cmad.report.runs import load_records, study_runs
 from cmad.report.shots import write_shots
@@ -67,6 +68,7 @@ def main(argv: list[str] | None = None) -> None:
     written += write_h2(study, args.out)
     written += write_shots(study, args.out)
     written += write_lambda(study, args.out)
+    written += write_percat(study, args.out)
     if (study["family"] == "lodo").any():
         written += write_lodo(study, args.out)
         written += write_claims(study, args.out)
