@@ -9,8 +9,8 @@
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
 #SBATCH --time=03:00:00
-# #SBATCH directives do not expand $HOME, so this is the user's actual cluster home
-#SBATCH --output=/ceph/home/student.aau.dk/rx38fx/cmad-data/results/logs/%x-%j.out
+# relative to the directory sbatch is run from: submit from the repository root
+#SBATCH --output=logs/%x-%j.out
 
 SIF=/ceph/container/pytorch/pytorch_26.08.sif
 

@@ -1,7 +1,7 @@
 [project]
 name = "cmad"
 version = "0.1.0"
-description = "Add your description here"
+description = "A negative memory bank of labelled fault patches for few-shot visual anomaly detection on MVTec AD"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -16,9 +16,6 @@ dependencies = [
     "torch>=2.14.0",
     "torchvision>=0.29.0",
 ]
-
-[project.scripts]
-cmad = "cmad:main"
 
 [build-system]
 requires = ["uv_build>=0.12.7,<0.13.0"]

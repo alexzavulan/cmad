@@ -7,8 +7,8 @@
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=15
 #SBATCH --mem=32G
-# #SBATCH directives do not expand $HOME, so this is the user's actual cluster home
-#SBATCH --output=/ceph/home/student.aau.dk/rx38fx/cmad-data/results/logs/%x-%j.out
+# relative to the directory sbatch is run from: submit from the repository root
+#SBATCH --output=logs/%x-%j.out
 
 BACKBONE=$1
 LAYERS=$2

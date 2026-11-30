@@ -20,3 +20,6 @@ scratch/
 
 # Tables and figures written by `python -m cmad.report` (regenerated from the result files)
 report/generated/
+
+# Slurm job logs (slurm/*.sbatch write to logs/ under the submit directory)
+logs/
